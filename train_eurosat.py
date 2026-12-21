@@ -7,14 +7,14 @@ from sklearn.utils.class_weight import compute_class_weight
 from tensorflow.keras import mixed_precision
 
 from model.cnn import build_eurosat_model, eurosat_callbacks
-from model.loaders.eurosat import EuroSATMultiTFLoader
+from model.loaders.eurosat import EuroSATMultiTFLoader, train_stats
 from model.runtime import save_history, setup
 
 
 def parse_args():
     p = argparse.ArgumentParser(description="Train the EuroSAT multispectral CNN")
     p.add_argument("--data_dir", default="data/EuroSATallBands")
-    p.add_argument("--tfrecord_dir", default="data/tfrecords/eurosat")
+    p.add_argument("--tfrecord_dir", default="data/tfrecords/eurosat_trainstats")
     p.add_argument("--model_out", default="models/eurosat.keras")
     p.add_argument("--history_out", default="models/eurosat_history.json")
     p.add_argument("--epochs", type=int, default=100)
@@ -32,9 +32,10 @@ def main():
     with open(os.path.join(args.data_dir, "label_map.json")) as f:
         label_map = json.load(f)
 
+    means, stds = train_stats(args.data_dir)
     loaders = {
         split: EuroSATMultiTFLoader(
-            csv_file=os.path.join(args.data_dir, f"{split}.csv"), data_dir=args.data_dir,
+            csv_file=os.path.join(args.data_dir, f"{split}.csv"), data_dir=args.data_dir, means=means, stds=stds,
             batch_size=args.batch_size, augment=(split == "train"), tfrecord_dir=args.tfrecord_dir)
         for split in ["train", "validation", "test"]
     }

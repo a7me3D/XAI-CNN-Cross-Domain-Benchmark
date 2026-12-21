@@ -2,9 +2,9 @@
 
 Supplementary code for the paper:
 
-> *A Cross-Domain Review and Benchmarking Framework for Post-hoc Explainability in CNN-based Image Classification*
+> *Cross-Domain Benchmarking of Post-hoc Explainability Methods for CNN-Based Image Classification*
 
-The project compares 10 post-hoc explanation methods, quantitatively (6 metrics) and qualitatively (attribution
+The project compares 13 post-hoc explanation methods, quantitatively (4 metrics) and qualitatively (attribution
 maps), on near-identical CNN models trained on three different image domains. Keeping the model essentially fixed
 isolates how explanation quality depends on the method and the data domain. Each domain reproduces the
 configuration used to produce the results reported in the paper.
@@ -28,11 +28,11 @@ head. Only the input shape, the output head and the training setup follow each d
 | Output | 10-way softmax | 1 sigmoid unit | 15-way softmax |
 | Loss | categorical CE, label smoothing 0.2 | binary CE | categorical CE |
 | Optimizer | Adam, lr 1e-5, weight decay 1e-3 | Adam, lr 1e-3 | Adam, lr 1e-3 |
-| Extra | activity L2 (1e-5), mixed precision, class weights, augmentation | class weights | augmentation |
+| Extra | activity L2 (1e-5), mixed precision (evaluated in float32), class weights, augmentation | class weights | augmentation |
 
 ## Explanation methods
 
-The same 10 methods are evaluated in every domain:
+The same methods and settings (`xai/config.py`) are used in every domain, plus a random map as reference:
 
 | Method | Family |
 | --- | --- |
@@ -46,23 +46,34 @@ The same 10 methods are evaluated in every domain:
 | LIME | Perturbation |
 | Occlusion | Perturbation |
 | LRP, with Basic, Epsilon, Gamma and Alpha-Beta rules | Relevance |
+| Random (reference) | - |
 
 ## Quantitative evaluation
 
-| Metric | Description |
-| --- | --- |
-| Faithfulness | Area under the prediction-change curve as the most relevant features are restored onto a baseline |
-| Robustness | Mean SSIM between the explanation of an image and of Gaussian-perturbed copies |
-| Effective complexity | Minimum number of top-ranked features that reproduce the prediction within tolerance |
-| Sensitivity-n | Mean absolute change of the explanation under small input noise |
-| Selectivity | Mean prediction change as the most relevant patches are progressively revealed |
-| Completeness | Deviation of the attribution sum from the model output (conservative methods: IG, SHAP, LRP) |
+Every method explains the predicted class of correctly classified, class-balanced test images. Maps are taken in
+absolute value and summed over channels; the baseline is the zero image in model-input space.
+
+| Metric | Description | Better |
+| --- | --- | --- |
+| Faithfulness | Area under p0 - p as the top-ranked pixels are inserted into the baseline (10 steps) | lower |
+| Selectivity | Area between the least- and most-relevant-first patch-deletion curves, divided by p0 (ABPC) | higher |
+| Robustness | Mean SSIM between the normalised map and maps of 10 noisy copies (sigma = 0.1 x value range) | higher |
+| Sensitivity | Mean absolute difference between the normalised map and maps of 5 noisy copies (sigma = 0.05 x range) | lower |
+
+Faithfulness and selectivity are summarised only over images whose baseline score is below half the image's
+score (`n_informative`). The chest X-ray model predicts PNEUMONIA for the zero image, so X-ray faithfulness covers
+NORMAL images only, and `checks/rescore_reference.py` scores selectivity of PNEUMONIA images with real NORMAL X-rays as the
+baseline. The summary also gives `faithfulness_norm` (faithfulness divided by the score gap between image and
+baseline) and `robustness_pooled` (SSIM on maps resized to
+a common 16x16 grid, so every method is compared at the same resolution). Constant maps are counted in
+`n_constant` and left out of every metric. Selectivity ranks patches by their mean attribution, so partial edge
+patches are not pushed to the end. Per-image values, runtimes and GPU memory go to `results/<domain>/per_image.csv`.
 
 ## Qualitative evaluation
 
 Attribution maps of every method are overlaid on the input image for side-by-side visual comparison. The
-evaluation scripts save one figure per evaluated image with `--save_maps`, built from the same explanations the
-metrics are computed on. The notebooks additionally show Grad-CAM/Grad-CAM++ across convolutional layers and maps
+evaluation stores every map it scores in `results/<domain>/maps/`; `xai.visualization.save_attribution_maps` turns
+them into figures. The notebooks additionally show Grad-CAM/Grad-CAM++ across convolutional layers and maps
 for confidently classified examples.
 
 ## Repository structure
@@ -74,23 +85,27 @@ for confidently classified examples.
 │   ├── runtime.py              seeding and GPU setup
 │   └── loaders/                eurosat.py, pneumonia.py, leaf_disease.py
 ├── xai/
-│   ├── eurosat.py              EuroSAT evaluator, explainers and sampling
-│   ├── pneumonia.py            pneumonia evaluator, explainers and sampling
-│   ├── leaf.py                 leaf-disease evaluator, explainers and sampling
-│   ├── lrp.py                  layer-wise relevance propagation (with Conv+BatchNorm folding)
-│   ├── common.py               shared helpers and the completeness metric
-│   ├── runner.py               evaluation driver writing metrics and attribution maps to results/
+│   ├── config.py               methods, metric and per-domain settings
+│   ├── domains.py              data, model, sampling and background per domain
+│   ├── explainers.py           the 13 explainers plus the random reference
+│   ├── lrp.py                  layer-wise relevance propagation (Basic, Epsilon, Gamma, Alpha-Beta)
+│   ├── evaluator.py            metrics, resumable run loop, summary with bootstrap CIs
 │   └── visualization.py        attribution-map figures and plotting helpers
+├── splits/                     fixed split manifests and EuroSAT training statistics
 ├── notebooks/                  one end-to-end notebook per case study
 ├── train_{eurosat,pneumonia,leaf}.py
-├── evaluate_{eurosat,pneumonia,leaf}.py
+├── evaluate.py                 benchmark run per domain
+├── analysis.py                 statistical tests
+├── sensitivity.py              one-factor sensitivity of the rankings
+├── make_figures.py             qualitative figures
+├── checks/                     reference runs and checks behind statements in the paper
 ├── models/                     created by the training scripts
 └── results/                    created by the evaluation scripts
 ```
 
 ## Reproducing the results
 
-Tested with Python 3.12. A GPU is recommended for training.
+Tested with Python 3.12 and 3.13 (the reported runs, on Kaggle T4 GPUs). A GPU is recommended for training.
 
 ```bash
 pip install -r requirements.txt
@@ -106,21 +121,34 @@ python train_pneumonia.py
 python train_leaf.py
 ```
 
-**3. Evaluate** (writes `results/<domain>_metrics.csv`, and with `--save_maps` the attribution maps to
-`results/<domain>_maps/`):
+**3. Evaluate** (writes `results/<domain>/per_image.csv`, `summary.csv`, `sample.csv`, `run_info.json` and the
+maps):
 
 ```bash
-python evaluate_eurosat.py --save_maps
-python evaluate_pneumonia.py --save_maps
-python evaluate_leaf.py --save_maps
+python evaluate.py --domain eurosat
+python evaluate.py --domain pneumonia
+python evaluate.py --domain leaf
 ```
 
-All paths default to `data/`, `models/` and `results/`; run any script with `--help` to override them. The full
-evaluation is slow (LIME, Score-CAM and effective complexity dominate), so it can be split across runs, e.g.
-`--metrics faithfulness robustness` or `--methods LIME SHAP --out results/eurosat_lime_shap.csv`. Passing
-`--metrics` with no values produces only the attribution maps.
+Runs are resumable: rerunning skips (image, method) pairs already in `per_image.csv`. Use `--methods`,
+`--metrics`, `--per_class` or `--limit` for partial runs; `--help` lists all options.
 
-**4. Explore** — each notebook in `notebooks/` walks through data loading, classification performance,
+**4. Statistics, sensitivity and figures** (reads the files from step 3):
+
+```bash
+python analysis.py                          # Friedman, Wilcoxon-Holm, Cliff's delta: ranks.csv, pairwise.csv
+python sensitivity.py --domain leaf         # ranking under changed seeds, settings, steps, patch, baseline, noise
+python -m checks.check_smooth_random --domain leaf  # Random (CAM grid) reference
+python -m checks.rescore_reference                  # X-ray PNEUMONIA selectivity with NORMAL references
+python make_figures.py --domain leaf        # qualitative figure from the stored maps
+```
+
+The other scripts in `checks/` reproduce the checks quoted in the paper text and run the same way from the
+repository root: `check_leaf_localisation` (share of top attributions on the leaf), `check_pneumonia_artifacts`
+(patient overlap, baseline predictions, border band, laterality marker, Score-CAM masks), `check_reference_baseline`
+and `check_reference_stability` (NORMAL reference baseline).
+
+**5. Explore**: each notebook in `notebooks/` walks through data loading, classification performance,
 attribution maps and the metric table for its case study, using the trained model from step 2.
 
 ## Citation

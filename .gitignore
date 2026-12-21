@@ -11,3 +11,5 @@ data/*
 models/
 results/*
 !results/.gitkeep
+docs/*
+supplementary_results.zip

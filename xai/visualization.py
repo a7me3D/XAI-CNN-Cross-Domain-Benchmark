@@ -114,9 +114,10 @@ def attribution_grid(display_img, attributions, title, n_cols=7):
     axes[0].imshow(display_img)
     axes[0].set_title("Input", fontsize=10)
     for ax, (name, attr) in zip(axes[1:], attributions.items()):
-        attr = np.squeeze(attr).astype(np.float32)
+        attr = np.abs(np.squeeze(attr).astype(np.float32))
         if attr.ndim == 3:
-            attr = np.mean(np.abs(attr), axis=-1)
+            attr = attr.mean(axis=-1)
+        attr = np.minimum(attr, np.percentile(attr, 99.5))
         attr = (attr - attr.min()) / (attr.max() - attr.min() + 1e-9)
         ax.imshow(display_img)
         ax.imshow(attr, cmap="jet", alpha=0.5)
@@ -127,28 +128,41 @@ def attribution_grid(display_img, attributions, title, n_cols=7):
     return fig
 
 
-def plot_attribution_maps(evaluator, img, target, display_img, methods, title, n_cols=7):
-    evaluator.target = target
-    batch = tf.convert_to_tensor(img[None, ...] if img.ndim == 3 else img)
-    baseline = evaluator._get_baseline(batch)
-    attributions = {name: evaluator.explainers[name][0](batch, baseline=baseline) for name in methods}
+def plot_attribution_maps(explainers, img, target, display_img, title, n_cols=7, seed=42):
+    x = np.asarray(img, dtype=np.float32)
+    x = x[None] if x.ndim == 3 else x
+    attributions = {name: fn(x, target, seed) for name, fn in explainers.items()}
     attribution_grid(display_img, attributions, title, n_cols)
     plt.show()
 
 
-def save_attribution_maps(model, cache, class_names, to_display, out_dir):
+def example_figure(rows, methods, names=None, cmap_input=None):
+    names = names or {}
+    fig, axes = plt.subplots(len(rows), len(methods) + 1, figsize=(1.3 * (len(methods) + 1), 1.4 * len(rows)), squeeze=False)
+    for r, (label, img, maps) in enumerate(rows):
+        axes[r, 0].imshow(img, cmap=cmap_input)
+        axes[r, 0].set_ylabel(label, fontsize=7, rotation=0, ha="right", va="center")
+        for c, m in enumerate(methods, start=1):
+            a = np.abs(maps[m].astype(np.float32))
+            a = np.minimum(a, np.percentile(a, 99.5))
+            a = (a - a.min()) / (a.max() - a.min() + 1e-9)
+            axes[r, c].imshow(img, cmap=cmap_input)
+            axes[r, c].imshow(a, cmap="jet", alpha=0.5)
+    for c, title in enumerate(["Input"] + [names.get(m, m) for m in methods]):
+        axes[0, c].set_title(title, fontsize=7)
+    for ax in axes.ravel():
+        ax.set_xticks([])
+        ax.set_yticks([])
+    fig.tight_layout(pad=0.2)
+    return fig
+
+
+def save_attribution_maps(maps_dir, sample, class_names, load, to_display, out_dir):
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    methods = list(cache)
-    for i in range(len(cache[methods[0]])):
-        img = cache[methods[0]][i][0]
-        probs = np.asarray(model(img, training=False)).reshape(-1)
-        if probs.size == 1:
-            pred, conf = int(probs[0] > 0.5), max(probs[0], 1 - probs[0])
-        else:
-            pred, conf = int(np.argmax(probs)), probs.max()
-        title = f"Image {i:03d} — predicted {class_names[pred]} ({conf:.2f})"
-        fig = attribution_grid(to_display(np.asarray(img)[0]), {m: cache[m][i][2] for m in methods}, title)
-        fig.savefig(out_dir / f"image_{i:03d}_{class_names[pred]}.png", dpi=150, bbox_inches="tight")
+    for row in sample.itertuples():
+        maps = dict(np.load(Path(maps_dir) / f"{row.image_id}.npz"))
+        title = f"{row.image_id} - {class_names[row.label]}"
+        fig = attribution_grid(to_display(load([row.file])[0]), maps, title)
+        fig.savefig(out_dir / f"{row.image_id}.png", dpi=150, bbox_inches="tight")
         plt.close(fig)
-    print(f"Attribution maps saved to {out_dir}")

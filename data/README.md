@@ -46,19 +46,21 @@ metadata; neither is used.
 
 ## Generated folders
 
-These are created automatically on first run:
-
-- `data/tfrecords/eurosat/` — TFRecord caches of the normalized EuroSAT splits.
-- `data/chest_xray_rebalanced/` — the chest X-ray images re-split into stratified train/val/test sets.
-  The original `val/` split contains only 16 images, so all images are pooled and split 85/15 into
-  train+val/test, then train+val is split 85/15 into train/val (`random_state=42`).
+- `data/tfrecords/eurosat_trainstats/` - TFRecord caches of the EuroSAT splits, created on first run of
+  `train_eurosat.py` and normalized with the training-split statistics.
 
 ## Splits
 
-- **EuroSAT** uses the provided `train.csv`, `validation.csv` and `test.csv`.
-- **Pneumonia** uses the re-split described above.
-- **Leaf disease** shuffles the full directory listing (`random_state=42`) and takes 80/10/10 for
-  train/val/test.
+All splits are fixed files in `splits/`, so they do not depend on the file system's directory order:
+
+- **EuroSAT** uses the provided `train.csv`, `validation.csv` and `test.csv` (19,317 / 5,519 / 2,759). Every
+  split is normalized with per-band statistics of the full training split, cached in
+  `splits/eurosat_train_stats.json`.
+- **Pneumonia** uses `splits/pneumonia_split.csv` (4,230 / 747 / 879 of 5,856 images): all images pooled and
+  split 85/15 into train+val/test, then train+val split 85/15 into train/val (stratified, `random_state=42`).
+- **Leaf disease** uses `splits/leaf_split.csv` (16,512 / 2,063 / 2,063): the directory listing shuffled with
+  `random_state=42` and split 80/10/10. It was generated on Kaggle, where the trained model was built; the
+  listing order differs between machines and even between Kaggle sessions.
 
 ## Citations
 

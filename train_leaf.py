@@ -2,13 +2,14 @@ import argparse
 import os
 
 from model.cnn import build_leaf_model, leaf_callbacks
-from model.loaders.leaf_disease import create_data_generators, create_dataframe_from_directory
+from model.loaders.leaf_disease import create_data_generators, read_split
 from model.runtime import save_history, setup
 
 
 def parse_args():
     p = argparse.ArgumentParser(description="Train the PlantVillage leaf-disease CNN")
     p.add_argument("--data_dir", default="data/PlantVillage")
+    p.add_argument("--split", default="splits/leaf_split.csv")
     p.add_argument("--model_out", default="models/leaf.keras")
     p.add_argument("--history_out", default="models/leaf_history.json")
     p.add_argument("--epochs", type=int, default=100)
@@ -23,7 +24,7 @@ def main():
     setup(args.seed)
     os.makedirs(os.path.dirname(args.model_out), exist_ok=True)
 
-    train_df, val_df, test_df = create_dataframe_from_directory(args.data_dir)
+    train_df, val_df, test_df = read_split(args.split)
     train_gen, val_gen, _ = create_data_generators(args.data_dir, train_df, val_df, test_df,
                                                    args.image_size, args.batch_size)
 

@@ -1,3 +1,4 @@
+import json
 import os
 
 import numpy as np
@@ -11,9 +12,35 @@ except ImportError:
     rasterio = None
 
 
+def read_tif(path):
+    with rasterio.open(path) as src:
+        return src.read().astype(np.float64)
+
+
+def train_stats(data_dir, cache="splits/eurosat_train_stats.json"):
+    if os.path.exists(cache):
+        with open(cache) as f:
+            stats = json.load(f)
+        return np.array(stats["means"], np.float32), np.array(stats["stds"], np.float32)
+    df = pd.read_csv(os.path.join(data_dir, "train.csv"))
+    total, total_sq, count = 0.0, 0.0, 0
+    for fname in tqdm(df.Filename, desc="EuroSAT train statistics"):
+        arr = read_tif(os.path.join(data_dir, fname)).reshape(13, -1)
+        total = total + arr.sum(axis=1)
+        total_sq = total_sq + (arr ** 2).sum(axis=1)
+        count += arr.shape[1]
+    means = total / count
+    stds = np.sqrt(total_sq / count - means ** 2)
+    os.makedirs(os.path.dirname(cache), exist_ok=True)
+    with open(cache, "w") as f:
+        json.dump({"source": "train.csv", "files": len(df), "pixels": count,
+                   "means": means.tolist(), "stds": stds.tolist()}, f, indent=1)
+    return means.astype(np.float32), stds.astype(np.float32)
+
+
 class EuroSATMultiTFLoader:
-    def __init__(self, csv_file, data_dir, batch_size=64, img_size=(64, 64), num_bands=13,
-                 class_map=None, augment=False, tfrecord_dir="."):
+    def __init__(self, csv_file, data_dir, means, stds, batch_size=64, img_size=(64, 64), num_bands=13,
+                 class_map=None, augment=False, tfrecord_dir="data/tfrecords/eurosat_trainstats"):
         self.df = pd.read_csv(csv_file)
         self.data_dir = data_dir
         self.batch_size = batch_size
@@ -23,6 +50,7 @@ class EuroSATMultiTFLoader:
         self.num_classes = len(self.df["ClassName"].unique())
         self.csv_file = csv_file
         self.tfrecord_dir = tfrecord_dir
+        self.global_means, self.global_stds = means, stds
 
         if class_map is None:
             self.class_map = {name: idx for idx, name in enumerate(sorted(self.df["ClassName"].unique()))}
@@ -31,24 +59,10 @@ class EuroSATMultiTFLoader:
 
         self.filepaths = [os.path.join(data_dir, fname) for fname in self.df["Filename"]]
         self.labels = [self.class_map[class_name] for class_name in self.df["ClassName"]]
-
-        self.global_means, self.global_stds = self._compute_global_stats()
         self._create_tfrecords()
 
     def get_image_path(self, index):
         return self.filepaths[index]
-
-    def _compute_global_stats(self, sample_size=500):
-        sample_paths = np.random.choice(self.filepaths, size=min(sample_size, len(self.filepaths)), replace=False)
-        all_pixels = []
-        for path in tqdm(sample_paths, desc="Global stats"):
-            with rasterio.open(path) as src:
-                arr = src.read()
-                all_pixels.append(arr.reshape(arr.shape[0], -1))
-        full_data = np.concatenate(all_pixels, axis=1)
-        means = np.mean(full_data, axis=1).astype(np.float32)
-        stds = np.std(full_data, axis=1).astype(np.float32)
-        return means, stds
 
     def _create_tfrecords(self):
         split_name = os.path.basename(self.csv_file).split(".")[0]
@@ -59,18 +73,14 @@ class EuroSATMultiTFLoader:
 
         with tf.io.TFRecordWriter(self.tfrecord_path) as writer:
             for _, row in tqdm(self.df.iterrows(), total=len(self.df), desc=f"TFRecord {split_name}"):
-                file_path = os.path.join(self.data_dir, row["Filename"])
-                label_idx = self.class_map[row["ClassName"]]
-                with rasterio.open(file_path) as src:
-                    img = src.read().astype(np.float32)
+                img = read_tif(os.path.join(self.data_dir, row["Filename"])).astype(np.float32)
                 img = (img - self.global_means[:, None, None]) / (self.global_stds[:, None, None] + 1e-6)
                 feature = {
                     "image": tf.train.Feature(bytes_list=tf.train.BytesList(value=[img.tobytes()])),
                     "shape": tf.train.Feature(int64_list=tf.train.Int64List(value=img.shape)),
-                    "label": tf.train.Feature(int64_list=tf.train.Int64List(value=[label_idx])),
+                    "label": tf.train.Feature(int64_list=tf.train.Int64List(value=[self.class_map[row["ClassName"]]])),
                 }
-                example = tf.train.Example(features=tf.train.Features(feature=feature))
-                writer.write(example.SerializeToString())
+                writer.write(tf.train.Example(features=tf.train.Features(feature=feature)).SerializeToString())
 
     def _parse_tfrecord(self, example):
         feature_description = {
@@ -112,8 +122,10 @@ class EuroSATMultiTFLoader:
 
 
 def preprocess_input(img_path, global_means, global_stds):
-    with rasterio.open(img_path) as src:
-        img = src.read().astype(np.float32)
-    img = np.transpose(img, (1, 2, 0))
+    img = np.transpose(read_tif(img_path).astype(np.float32), (1, 2, 0))
     img = (img - global_means[None, None, :]) / (global_stds[None, None, :] + 1e-6)
     return np.expand_dims(img, axis=0)
+
+
+def load_images(data_dir, files, means, stds):
+    return np.concatenate([preprocess_input(os.path.join(data_dir, f), means, stds) for f in files])

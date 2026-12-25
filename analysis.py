@@ -93,6 +93,54 @@ def analyse(per_image, metric):
     return rank_df, pairs
 
 
+def best_vs_all(ranks, pairs):
+    rows = []
+    for metric, r in ranks.groupby("metric", sort=False):
+        r = r[~r.method.isin(["Random", "RandomCAM"])].sort_values("mean_rank")
+        best = r.method.iloc[0]
+        q = pairs[(pairs.metric == metric) & ((pairs.a == best) | (pairs.b == best))]
+        for row in q.itertuples():
+            other, sign = (row.b, 1) if row.a == best else (row.a, -1)
+            rows.append({"metric": metric, "best": best, "other": other, "friedman_p": r.friedman_p.iloc[0],
+                         "p_holm": row.p_holm, "cliffs_delta": sign * row.cliffs_delta * (-1 if metric in LOWER else 1),
+                         "significant": row.p_holm < 0.05})
+    return pd.DataFrame(rows)
+
+
+def p_text(p):
+    return f"< 10^{int(np.floor(np.log10(p))) + 1}" if p < 1e-3 else f"{p:.3f}"
+
+
+def best_vs_all_table(results, domains):
+    names = {**NAMES, "LRP-Basic": "LRP-Basic"}
+    datasets = {"leaf": "PlantVillage", "eurosat": "EuroSAT", "pneumonia": "Chest X-ray"}
+    metrics = [("faithfulness", "Faithfulness ↓"), ("selectivity", "Selectivity ↑"), ("robustness", "Robustness ↑"),
+               ("robustness_pooled", "Robustness 16 × 16 ↑"), ("sensitivity", "Sensitivity ↓")]
+    lines = ["Best method (mean rank) against every other method: Holm-corrected Wilcoxon p / Cliff's delta "
+             "(positive = the best method is better). * = significant (p < 0.05).", ""]
+    rows = []
+    for d in domains:
+        b = pd.read_csv(Path(results) / d / "best_vs_all.csv")
+        b = b[b.metric.isin([m for m, _ in metrics])]
+        rows.append(b.assign(dataset=datasets.get(d, d)))
+        best = b.groupby("metric").best.first()
+        methods = sorted(set(b.other) | set(b.best), key=lambda m: (m in ("Random", "RandomCAM"), m))
+        lines += [f"### {datasets.get(d, d)}", "", "| Method | " + " | ".join(t for _, t in metrics) + " |",
+                  "|---|" + "---|" * len(metrics)]
+        for m in methods:
+            cells = []
+            for metric, _ in metrics:
+                if best[metric] == m:
+                    cells.append("**best**")
+                    continue
+                r = b[(b.metric == metric) & (b.other == m)]
+                cells.append("–" if r.empty else f"{p_text(r.p_holm.iloc[0])} / {r.cliffs_delta.iloc[0]:.2f}" + ("*" if r.significant.iloc[0] else ""))
+            lines.append(f"| {names.get(m, m)} | " + " | ".join(cells) + " |")
+        lines.append("")
+    (Path(results) / "best_vs_all_table.md").write_text("\n".join(lines), encoding="utf-8")
+    pd.concat(rows).replace({"best": names, "other": names}).to_csv(Path(results) / "best_vs_all_table.csv", index=False)
+
+
 def main():
     p = argparse.ArgumentParser(description="Friedman, Wilcoxon-Holm and Cliff's delta per domain and metric")
     p.add_argument("--results", default="results")
@@ -112,6 +160,10 @@ def main():
         ranks = pd.concat([r for r, _ in out]).assign(domain=domain)
         pd.concat([q for _, q in out]).to_csv(out_dir / "pairwise.csv", index=False)
         ranks.to_csv(out_dir / "ranks.csv", index=False)
+        best_vs_all(ranks, pd.concat([q for _, q in out])).to_csv(out_dir / "best_vs_all.csv", index=False)
+        per_image[~per_image.method.isin(["Random", "RandomCAM"])].groupby("method")[["runtime_s", "gpu_peak_mb"]].median().to_csv(out_dir / "cost.csv")
+
+    best_vs_all_table(args.results, args.domains)
 
 
 if __name__ == "__main__":

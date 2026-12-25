@@ -136,7 +136,7 @@ Runs are resumable: rerunning skips (image, method) pairs already in `per_image.
 **4. Statistics, sensitivity and figures** (reads the files from step 3):
 
 ```bash
-python analysis.py                          # Friedman, Wilcoxon-Holm, Cliff's delta: ranks.csv, pairwise.csv
+python analysis.py                          # Friedman, Wilcoxon-Holm, Cliff's delta, cost: ranks, pairwise, best_vs_all, cost
 python sensitivity.py --domain leaf         # ranking under changed seeds, settings, steps, patch, baseline, noise
 python -m checks.check_smooth_random --domain leaf  # Random (CAM grid) reference
 python -m checks.rescore_reference                  # X-ray PNEUMONIA selectivity with NORMAL references
@@ -144,7 +144,7 @@ python make_figures.py --domain leaf        # qualitative figure from the stored
 ```
 
 The other scripts in `checks/` reproduce the checks quoted in the paper text and run the same way from the
-repository root: `check_leaf_localisation` (share of top attributions on the leaf), `check_pneumonia_artifacts`
+repository root: `classification_report` (test-set report and confusion matrix), `check_leaf_localisation` (share of top attributions on the leaf), `check_pneumonia_artifacts`
 (patient overlap, baseline predictions, border band, laterality marker, Score-CAM masks), `check_reference_baseline`
 and `check_reference_stability` (NORMAL reference baseline).
 

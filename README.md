@@ -5,8 +5,8 @@ Supplementary code for the paper:
 > *Cross-Domain Benchmarking of Post-hoc Explainability Methods for CNN-Based Image Classification*
 
 The project compares 13 post-hoc explanation methods, quantitatively (4 metrics) and qualitatively (attribution
-maps), on near-identical CNN models trained on three different image domains. Keeping the model essentially fixed
-isolates how explanation quality depends on the method and the data domain. Each domain reproduces the
+maps), on CNN models that share their convolutional blocks and classification head, trained on three image domains.
+The shared design reduces, but does not remove, the effect of the model on differences between domains. Each domain reproduces the
 configuration used to produce the results reported in the paper.
 
 | Case study | Data | Task | Input |

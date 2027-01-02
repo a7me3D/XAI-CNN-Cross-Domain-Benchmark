@@ -53,11 +53,14 @@ metadata; neither is used.
 
 All splits are fixed files in `splits/`, so they do not depend on the file system's directory order:
 
-- **EuroSAT** uses the provided `train.csv`, `validation.csv` and `test.csv` (19,317 / 5,519 / 2,759). Every
+- **EuroSAT** uses the provided `train.csv`, `validation.csv` and `test.csv` (19,317 / 5,519 / 2,759). Besides the
+  27,000 original patches, the Kaggle copy's `SeaLake/` folder holds 597 added sea patches (`Jakarta_*`, `Bombay_*`),
+  which these files keep; `SeaLake_509` and `SeaLake_2335` are in no file. Every
   split is normalized with per-band statistics of the full training split, cached in
   `splits/eurosat_train_stats.json`.
-- **Pneumonia** uses `splits/pneumonia_split.csv` (4,230 / 747 / 879 of 5,856 images): all images pooled and
-  split 85/15 into train+val/test, then train+val split 85/15 into train/val (stratified, `random_state=42`).
+- **Pneumonia** uses `splits/pneumonia_split.csv` (4,228 / 748 / 880 of 5,856 images), made by `split_pneumonia.py`:
+  all images pooled and split by patient (identifier in the file name), per class, about 70/15/15 into
+  train/val/test (`seed=42`), so no patient appears in two subsets.
 - **Leaf disease** uses `splits/leaf_split.csv` (16,512 / 2,063 / 2,063): the directory listing shuffled with
   `random_state=42` and split 80/10/10. It was generated on Kaggle, where the trained model was built; the
   listing order differs between machines and even between Kaggle sessions.

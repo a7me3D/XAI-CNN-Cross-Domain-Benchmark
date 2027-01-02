@@ -2,7 +2,7 @@ cff-version: 1.2.0
 message: "If you use this software, please cite it as below."
 type: software
 title: "Post-hoc XAI Benchmark for CNN Image Classifiers"
-abstract: "Quantitative and qualitative comparison of 10 post-hoc explanation methods on near-identical CNN models trained on EuroSAT multispectral, chest X-ray pneumonia and PlantVillage leaf-disease images."
+abstract: "Quantitative and qualitative comparison of 13 post-hoc explanation methods on CNN models with a shared design trained on EuroSAT multispectral, chest X-ray pneumonia and PlantVillage leaf-disease images."
 authors:
   - family-names: Jbeli
     given-names: Ahmed

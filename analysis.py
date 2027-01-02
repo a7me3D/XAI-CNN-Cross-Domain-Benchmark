@@ -60,7 +60,7 @@ def table(summary):
     f = lambda v: f"{v:.3f}".replace("-", "−")
     lines = ["| Method | " + " | ".join(t for _, t in TABLE) + " |", "| --- " * 5 + "|"]
     for _, r in summary.iterrows():
-        cells = ["–" if pd.isna(r.get(f"{m}_mean")) else f"{f(r[m + '_mean'])} ({f(r[m + '_ci_low'])}–{f(r[m + '_ci_high'])})" for m, _ in TABLE]
+        cells = ["–" if pd.isna(r.get(f"{m}_mean")) else f"{f(r[m + '_mean'])} ({f(r[m + '_ci_low'])}{' to ' if f(r[m + '_ci_high']).startswith('−') else '–'}{f(r[m + '_ci_high'])})" for m, _ in TABLE]
         lines.append(f"| {NAMES.get(r.method, r.method)} | " + " | ".join(cells) + " |")
     return "\n".join(lines) + "\n"
 

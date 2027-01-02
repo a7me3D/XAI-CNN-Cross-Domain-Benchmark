@@ -93,6 +93,7 @@ for confidently classified examples.
 │   └── visualization.py        attribution-map figures and plotting helpers
 ├── splits/                     fixed split manifests and EuroSAT training statistics
 ├── notebooks/                  one end-to-end notebook per case study
+├── split_pneumonia.py          patient-level split of the chest X-ray release
 ├── train_{eurosat,pneumonia,leaf}.py
 ├── evaluate.py                 benchmark run per domain
 ├── analysis.py                 statistical tests
@@ -117,6 +118,7 @@ pip install -r requirements.txt
 
 ```bash
 python train_eurosat.py
+python split_pneumonia.py      # patient-level split, already in splits/pneumonia_split.csv
 python train_pneumonia.py
 python train_leaf.py
 ```
@@ -146,7 +148,10 @@ python make_figures.py --domain leaf        # qualitative figure from the stored
 The other scripts in `checks/` reproduce the checks quoted in the paper text and run the same way from the
 repository root: `classification_report` (test-set report and confusion matrix), `check_leaf_localisation` (share of top attributions on the leaf), `check_pneumonia_artifacts`
 (patient overlap, baseline predictions, border band, laterality marker, Score-CAM masks), `check_reference_baseline`
-and `check_reference_stability` (NORMAL reference baseline).
+and `check_reference_stability` (NORMAL reference baseline), `check_one_per_patient` (X-ray tests with one image per
+patient), and the object-level check: `make_lung_masks` (lung masks of the evaluated X-rays), `check_map_sanity`
+(share of the strongest attributions on the leaf or in the lungs, trained and randomly initialised network) and
+`summarize_map_sanity`.
 
 **5. Explore**: each notebook in `notebooks/` walks through data loading, classification performance,
 attribution maps and the metric table for its case study, using the trained model from step 2.

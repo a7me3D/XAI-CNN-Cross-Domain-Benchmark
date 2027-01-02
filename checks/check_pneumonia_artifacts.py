@@ -12,7 +12,7 @@ from xai.explainers import predict
 
 def patient(f):
     n = f.split("/")[-1]
-    return (re.match(r"(person\d+)_", n) or re.match(r"((?:NORMAL2-)?IM-\d+)", n)).group(1)
+    return (re.match(r"(person\d+_(?:bacteria|virus))_", n) or re.match(r"((?:NORMAL2-)?IM-\d+)", n)).group(1)
 
 
 def logit(p):
